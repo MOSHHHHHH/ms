@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>אפליקציית תחזית מזג אוויר</title>
+    <!-- טעינת Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* הגדרת גופן אינטר (Inter) לטקסט */
+        :root {
+            font-family: 'Inter', sans-serif;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 p-4 sm:p-8 min-h-screen">
+
+    <div class="max-w-4xl mx-auto">
+        <header class="text-center mb-8">
+            <h1 class="text-4xl font-extrabold text-blue-800 mb-2">
+                מערכת תחזית מזג אוויר
+            </h1>
+            <p class="text-xl text-gray-600">
+                נתונים מהשירות המטאורולוגי הישראלי (IMS)
+            </p>
+        </header>
+
+        <div id="loading-indicator" class="text-center p-6 bg-white rounded-xl shadow-lg">
+            <svg class="animate-spin -ml-1 mr-3 h-8 w-8 text-blue-500 mx-auto" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            <p class="mt-4 text-blue-600 font-semibold">טוען תחזית... אנא המתן</p>
+        </div>
+
+        <div id="forecast-container" class="space-y-6 hidden">
+            <!-- כאן יוצגו פריטי התחזית מה-RSS -->
+        </div>
+
+        <div id="error-message" class="hidden text-center p-6 bg-red-100 border border-red-400 text-red-700 rounded-xl shadow-lg" role="alert">
+            <p class="font-bold">שגיאה בטעינת הנתונים</p>
+            <p class="mt-2">לא ניתן היה לטעון את נתוני ה-RSS. ייתכן שהדבר נובע ממגבלות CORS בדפדפן, המונעות טעינה ישירה משירות חיצוני. במקרה כזה, יש להשתמש בשרת Proxy (צד-שרת) לטעינת הנתונים.</p>
+        </div>
+    </div>
+
+    <footer class="mt-12 text-center text-gray-500 text-sm">
+        &copy; 2025 IMS RSS Viewer. כל הנתונים נלקחו מהשירות המטאורולוגי הישראלי.
+    </footer>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const RSS_URL = 'https://ims.gov.il/he/RSS_ForecastAlerts?region=0'; // קישור כללי לתחזיות ואזהרות
+            const container = document.getElementById('forecast-container');
+            const loadingIndicator = document.getElementById('loading-indicator');
+            const errorMessage = document.getElementById('error-message');
+
+            /**
+             * מציג הודעת שגיאה ומסתיר את שאר הרכיבים.
+             */
+            const displayError = () => {
+                loadingIndicator.classList.add('hidden');
+                errorMessage.classList.remove('hidden');
+                container.classList.add('hidden');
+            };
+
+            /**
+             * יוצר כרטיס לתחזית ומחזיר את אלמנט ה-HTML.
+             * @param {string} title כותרת הפריט
+             * @param {string} description תיאור הפריט
+             * @param {string} date תאריך הפרסום
+             * @param {string} link קישור לפריט המקור
+             * @returns {HTMLElement} כרטיס התחזית
+             */
+            const createForecastCard = (title, description, date, link) => {
+                const card = document.createElement('div');
+                card.className = 'bg-white p-6 rounded-xl shadow-lg border-t-4 border-blue-500 transition duration-300 hover:shadow-xl';
+
+                card.innerHTML = `
+                    <h2 class="text-xl font-bold text-blue-700 mb-2">${title}</h2>
+                    <p class="text-sm text-gray-500 mb-4">תאריך: ${date}</p>
+                    <div class="text-gray-700 leading-relaxed description-content">${description}</div>
+                    <a href="${link}" target="_blank" class="mt-4 inline-block text-blue-500 hover:text-blue-700 font-semibold text-sm transition duration-150">
+                        צפייה במקור &larr;
+                    </a>
+                `;
+                
+                // הסרת תגי HTML כמו <p> או <img> בתוך התיאור אם קיימים
+                const descriptionElement = card.querySelector('.description-content');
+                if (descriptionElement) {
+                    descriptionElement.innerHTML = description.replace(/<[^>]*>?/gm, ' '); // ניקוי HTML בסיסי
+                }
+
+                return card;
+            };
+
+            /**
+             * טוען ומציג את נתוני התחזית מכתובת ה-RSS.
+             */
+            const loadForecast = async () => {
+                try {
+                    // ** אזהרת CORS: **
+                    // טעינה ישירה של קובץ RSS מכתובת חיצונית עשויה להיחסם ע"י הדפדפן (Cross-Origin Request Blocked).
+                    // ביישום אמיתי בסביבת ייצור, יש להשתמש בשרת Proxy (כגון Node.js, PHP, וכו') כדי להביא את הנתונים.
+                    // לשם הדגמה, אנחנו מנסים את ה-fetch הישיר.
+                    const response = await fetch(RSS_URL);
+                    
+                    if (!response.ok) {
+                        throw new Error(`שגיאת HTTP: ${response.status}`);
+                    }
+
+                    const text = await response.text();
+                    
+                    // שימוש ב-DOMParser כדי לפרסר את ה-XML
+                    const parser = new DOMParser();
+                    const xmlDoc = parser.parseFromString(text, "text/xml");
+
+                    // בדיקה אם הפרסור הצליח. RSS תקין צריך להכיל תג 'channel'
+                    if (xmlDoc.querySelector('parsererror')) {
+                        throw new Error("שגיאה בפרסור XML של ה-RSS. ייתכן שמדובר בתוכן HTML או בפורמט לא תקין.");
+                    }
+                    
+                    const items = xmlDoc.querySelectorAll('item');
+
+                    if (items.length === 0) {
+                         const noDataCard = document.createElement('div');
+                         noDataCard.className = 'bg-yellow-100 p-6 rounded-xl shadow-lg border-t-4 border-yellow-500';
+                         noDataCard.textContent = "לא נמצאו פריטי תחזית או אזהרה עדכניים ב-RSS.";
+                         container.appendChild(noDataCard);
+                    } else {
+                        items.forEach(item => {
+                            const title = item.querySelector('title')?.textContent || 'ללא כותרת';
+                            const description = item.querySelector('description')?.textContent || 'ללא תיאור';
+                            const link = item.querySelector('link')?.textContent || '#';
+                            const pubDate = item.querySelector('pubDate')?.textContent || 'תאריך לא זמין';
+
+                            // המרת תאריך לפורמט קריא יותר (אופציונלי)
+                            let formattedDate = 'תאריך לא זמין';
+                            try {
+                                formattedDate = new Date(pubDate).toLocaleDateString('he-IL', {
+                                    year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit'
+                                });
+                            } catch (e) {
+                                formattedDate = pubDate; // שמירה על הטקסט המקורי אם יש שגיאה
+                            }
+
+                            const card = createForecastCard(title, description, formattedDate, link);
+                            container.appendChild(card);
+                        });
+                    }
+                    
+                    // הסתרת טעינה והצגת תוצאות
+                    loadingIndicator.classList.add('hidden');
+                    container.classList.remove('hidden');
+
+                } catch (error) {
+                    console.error("שגיאה בטעינת התחזית:", error);
+                    displayError();
+                }
+            };
+
+            loadForecast();
+        });
+    </script>
+</body>
+</html>
